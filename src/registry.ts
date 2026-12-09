@@ -32,6 +32,13 @@ export type LiveSession = {
   updatedAt: number
   // 'user' when the session was renamed (by the user, or by this mod's /rename).
   nameSource?: string
+  startedAt?: number
+  // A background session's job, and the job a session sent to the background
+  // left its terminal showing.
+  jobId?: string
+  parkedJobId?: string
+  // The process whose terminal shows this session, when it is not its own.
+  terminalPid?: number
 }
 
 const TAIL_BYTES = 200_000
@@ -71,6 +78,8 @@ export function parseLive(text: string): LiveSession | null {
   const status = pick('status')
   const updatedAt = pick('updatedAt')
   const nameSource = pick('nameSource')
+  const [startedAt, terminalPid] = [pick('startedAt'), pick('terminalPid')]
+  const [jobId, parkedJobId] = [pick('jobId'), pick('parkedJobId')]
   return {
     sessionId,
     pid,
@@ -79,6 +88,10 @@ export function parseLive(text: string): LiveSession | null {
     status: typeof status === 'string' ? status : 'unknown',
     updatedAt: typeof updatedAt === 'number' ? updatedAt : 0,
     ...(typeof nameSource === 'string' && { nameSource }),
+    ...(typeof startedAt === 'number' && { startedAt }),
+    ...(typeof jobId === 'string' && { jobId }),
+    ...(typeof parkedJobId === 'string' && { parkedJobId }),
+    ...(typeof terminalPid === 'number' && { terminalPid }),
   }
 }
 
@@ -93,6 +106,36 @@ export async function readLiveSessions(io: Io, claudeHome: string): Promise<Live
   const sessions = texts.map(parseLive).filter((one): one is LiveSession => one !== null)
   const alive = await alivePids(io, sessions.map(one => one.pid))
   return sessions.filter(one => alive.has(one.pid))
+}
+
+// Sending a session to the background starts a second one, with its own id,
+// that carries the conversation on; the first stays alive, parked on the
+// terminal that shows it. They are one session: the job's, reached on the
+// parked one's terminal. One active since the job started is not folded: it
+// was taken up again, or it is another conversation that only views the job.
+export function foldParked(live: LiveSession[], reports: Report[]): { live: LiveSession[]; reports: Report[] } {
+  const parkedByJob = new Map(
+    live.flatMap(parked => {
+      const job = live.find(one => one.jobId !== undefined && one.jobId === parked.parkedJobId)
+      return job?.startedAt !== undefined && parked.updatedAt <= job.startedAt ? [[job.sessionId, parked] as const] : []
+    }),
+  )
+  const folded = new Set([...parkedByJob.values()].map(one => one.sessionId))
+  const terminalOf = (sessionId: string | undefined) => reports.find(one => one.sessionId === sessionId)?.terminal
+  return {
+    live: live
+      .filter(one => !folded.has(one.sessionId))
+      .map(one => {
+        const parked = parkedByJob.get(one.sessionId)
+        return parked ? { ...one, terminalPid: parked.pid } : one
+      }),
+    reports: reports
+      .filter(one => !folded.has(one.sessionId))
+      .map(one => {
+        const terminal = terminalOf(parkedByJob.get(one.sessionId)?.sessionId)
+        return terminal ? { ...one, terminal } : one
+      }),
+  }
 }
 
 export function transcriptPath(claudeHome: string, cwd: string, sessionId: string): string {

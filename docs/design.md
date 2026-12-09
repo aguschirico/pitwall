@@ -46,7 +46,9 @@ It has to be **portable**: installed the same way on another computer, with othe
 ## What the environment offers (recon on Claude Code 2.1.319)
 
 - `~/.claude/sessions/<pid>.json`: the registry of live sessions, with `sessionId`, `name`, `cwd`,
-  `status` (`idle` means waiting on the user), `updatedAt`.
+  `status` (`idle` means waiting on the user), `updatedAt`. A session sent to the background leaves
+  two entries: the job's (`jobId`, a new `sessionId`) and the first one, parked (`parkedJobId`). The
+  panel shows one row, the job's, and **Go** uses the parked one's terminal.
 - Transcripts in `~/.claude/projects/<encoded-cwd>/<sessionId>.jsonl`, with `ai-title` rows (the
   automatic title) and `assistant` rows carrying `gitBranch`, `cwd` and `timestamp`.
 - Sessions can message each other: in a mod, `$.session.send({ to: { sessionId }, text })`.

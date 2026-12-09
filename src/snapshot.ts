@@ -12,7 +12,7 @@ import { fetchGit, type GitInfo } from './git'
 import { repoMainLine, type FetchRecord, type MainLine } from './mainline'
 import { dismissFronts, readOverrides } from './overrides'
 import { branchGone, fetchPr, type PrChip } from './pr'
-import { inferReport, parseLive, readLiveSessions, readReports, type Io, type LiveSession } from './registry'
+import { foldParked, inferReport, parseLive, readLiveSessions, readReports, type Io, type LiveSession } from './registry'
 import { parseReport, reportPath, type Report } from './report'
 import { readInstalledVersion } from './version'
 
@@ -131,8 +131,9 @@ async function prFor(io: Io, front: Front, previous: Snapshot | null, now: numbe
 }
 
 async function sessionsNow(io: Io, claudeHome: string, now: number) {
-  const live = await readLiveSessions(io, claudeHome)
-  const reports = await pruneOld(io, claudeHome, await readReports(io, claudeHome), live, now)
+  const open = await readLiveSessions(io, claudeHome)
+  // Pruned before folding: a parked session's report still says which terminal it is on.
+  const { live, reports } = foldParked(open, await pruneOld(io, claudeHome, await readReports(io, claudeHome), open, now))
   const reported = new Set(reports.map(one => one.sessionId))
   const inferred = await Promise.all(live.filter(one => !reported.has(one.sessionId)).map(one => inferReport(io, claudeHome, one)))
   return { live, reports, inferred }

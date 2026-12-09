@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { inferReport, readLiveSessions, readReports, transcriptPath, type Io } from '../src/registry'
+import { foldParked, inferReport, parseLive, readLiveSessions, readReports, transcriptPath, type Io } from '../src/registry'
 import { serializeReport, type Report } from '../src/report'
 
 type Files = Record<string, string>
@@ -97,4 +97,37 @@ test('the registry says whether the user named the session', async () => {
     argv => (argv[0] === 'ps' ? ok('10\n') : ok('')),
   )
   expect((await readLiveSessions(io, '/h/.claude'))[0]?.nameSource).toBe('user')
+})
+
+// A conversation sent to the background: its first process stays parked on the
+// terminal that shows the job, and the job runs under a session id of its own.
+const PARKED = { sessionId: 'old', name: 'Offer', pid: 10, status: 'idle', cwd: '/repo', updatedAt: 100, parkedJobId: 'j1' }
+const JOB = { sessionId: 'new', name: 'Offers', pid: 20, status: 'busy', cwd: '/repo', updatedAt: 900, startedAt: 105, jobId: 'j1' }
+const PARKED_REPORT: Report = { ...REPORT, sessionId: 'old', terminal: { program: 'ghostty' } }
+const JOB_REPORT: Report = { ...REPORT, sessionId: 'new', terminal: { program: null } }
+
+test('a session sent to the background is one session, reached on the terminal that shows it', () => {
+  const folded = foldParked([PARKED, JOB], [PARKED_REPORT, JOB_REPORT])
+  expect(folded.live).toEqual([{ ...JOB, terminalPid: 10 }])
+  expect(folded.reports).toEqual([{ ...JOB_REPORT, terminal: { program: 'ghostty' } }])
+})
+
+test('a parked session without a report still folds into its job', () => {
+  const folded = foldParked([PARKED, JOB], [JOB_REPORT])
+  expect(folded.live.map(one => one.sessionId)).toEqual(['new'])
+  expect(folded.reports).toEqual([JOB_REPORT])
+})
+
+test('a parked session stays when its job is gone', () => {
+  expect(foldParked([PARKED], [PARKED_REPORT])).toEqual({ live: [PARKED], reports: [PARKED_REPORT] })
+})
+
+test('a session active since the job started is its own: taken up again, or only viewing the job', () => {
+  const active = { ...PARKED, updatedAt: 106 }
+  expect(foldParked([active, JOB], [PARKED_REPORT, JOB_REPORT])).toEqual({ live: [active, JOB], reports: [PARKED_REPORT, JOB_REPORT] })
+})
+
+test('the job fields survive a trip through the snapshot', () => {
+  const live = { ...JOB, parkedJobId: 'j2', terminalPid: 10 }
+  expect(parseLive(JSON.stringify(live))).toEqual(live)
 })

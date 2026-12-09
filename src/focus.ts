@@ -104,7 +104,7 @@ export async function goToFront($: Engine, frontId: string): Promise<string> {
   const session = front ? relayTarget(front) : null
   if (!front || !session?.live) return 'That session is no longer open.'
   const io = ioFrom($)
-  const plan = focusPlan(session.report.terminal ?? { program: null }, await ttyOf(io, session.live.pid))
+  const plan = focusPlan(session.report.terminal ?? { program: null }, await ttyOf(io, session.live.terminalPid ?? session.live.pid))
   if (await runFirst(io, plan)) return `Taking you to ${session.live.name}.`
   return `Cannot bring that terminal forward: ${sessionWhere(session).replace(/^Session/, 'the session is')}.`
 }
